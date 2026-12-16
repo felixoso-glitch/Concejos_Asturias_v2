@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Concejos de Asturias — Mapa Interactivo</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <script src="https://unpkg.com/topojson-client@3"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            asturias: {
+              blue: '#0066CC',
+              dark: '#004A99',
+              gold: '#F5B800',
+              light: '#EBF4FF'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .concejo-path {
+      stroke: #ffffff;
+      stroke-width: 0.7;
+      stroke-linejoin: round;
+      cursor: pointer;
+      transition: fill 0.2s ease, opacity 0.2s ease;
+    }
+
+    .concejo-path:hover {
+      filter: brightness(0.92);
+      stroke: #1e293b;
+      stroke-width: 1.3;
+    }
+
+    .concejo-label {
+      font-family: 'Inter', sans-serif;
+      font-weight: 600;
+      fill: #0f172a;
+      text-anchor: middle;
+      pointer-events: none;
+      paint-order: stroke;
+      stroke: rgba(255, 255, 255, 0.92);
+      stroke-width: 2.5px;
+      stroke-linejoin: round;
+      user-select: none;
+    }
+
+    @keyframes pulse-highlight {
+      0%, 100% { filter: brightness(1); }
+      50% { filter: brightness(1.18); }
+    }
+
+    .pulse-answer {
+      animation: pulse-highlight 0.9s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Barra superior -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+      <!-- Marca y título -->
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-asturias-blue flex items-center justify-center shadow-sm shrink-0">
+            <svg viewBox="0 0 24 24" class="w-5 h-5 text-asturias-gold fill-current" aria-hidden="true">
+              <path d="M12 2L14.5 8.5L21 9.5L16 14L17.5 21L12 17.5L6.5 21L8 14L3 9.5L9.5 8.5L12 2Z" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 leading-tight">
+              78 Concejos de Asturias
+            </h1>
+            <p class="text-[11px] sm:text-xs text-slate-500 font-medium">Mapa interactivo · Aprende y examínate</p>
+          </div>
+        </div>
+
+        <!-- Botón reiniciar (móvil) -->
+        <button id="btn-reset-mobile" class="lg:hidden px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 active:scale-95 transition">
+          Reiniciar
+        </button>
+      </div>
+
+      <!-- Selector de modo y controles -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200" role="tablist" aria-label="Modo de juego">
+          <button data-mode="practice" class="mode-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition bg-white text-asturias-blue shadow-sm">
+            Práctica
+          </button>
+          <button data-mode="exam" class="mode-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900">
+            Examen
+          </button>
+          <button data-mode="review" class="mode-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900">
+            Repaso <span id="review-badge" class="ml-1 px-1.5 py-0.5 text-[10px] rounded-full bg-rose-100 text-rose-700 font-bold">0</span>
+          </button>
+        </div>
+
+        <!-- Toggle mostrar nombres -->
+        <label id="toggle-names-wrap" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 bg-white cursor-pointer select-none transition">
+          <input id="toggle-names" type="checkbox" class="sr-only peer" />
+          <div class="relative w-9 h-5 bg-slate-300 rounded-full peer peer-checked:bg-asturias-blue transition-colors">
+            <div class="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform peer-checked:translate-x-4"></div>
+          </div>
+          <span class="text-xs sm:text-sm font-semibold text-slate-700">Mostrar nombres</span>
+        </label>
+
+        <!-- Reiniciar (desktop) -->
+        <button id="btn-reset-desktop" class="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition">
+          Reiniciar
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Contenido principal -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-3 flex flex-col gap-3">
+
+    <!-- Estadísticas + Pregunta actual -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+      <!-- Tarjeta de pregunta -->
+      <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 sm:p-4 flex flex-col justify-center">
+        <div class="flex items-center justify-between gap-2 mb-1">
+          <span id="mode-indicator" class="text-[11px] font-bold uppercase tracking-wider text-asturias-blue bg-asturias-light px-2.5 py-0.5 rounded-full">
+            Modo Práctica
+          </span>
+          <span id="progress-text" class="text-xs font-bold text-slate-500">0 / 78</span>
+        </div>
+        <div class="flex flex-wrap items-baseline gap-2">
+          <span class="text-sm sm:text-base text-slate-600 font-medium">Localiza el concejo:</span>
+          <h2 id="question-name" class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+            Cargando mapa...
+          </h2>
+        </div>
+        <!-- Mensaje de feedback inmediato -->
+        <div id="feedback-bar" class="mt-2 min-h-[24px] text-xs sm:text-sm font-semibold flex items-center gap-1.5 text-slate-500">
+          Haz clic directamente en el polígono del concejo en el mapa.
+        </div>
+      </div>
+
+      <!-- Estadísticas en tiempo real -->
+      <div class="lg:col-span-5 grid grid-cols-4 gap-2">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-2.5 sm:p-3 text-center flex flex-col justify-center">
+          <span class="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-600">Aciertos</span>
+          <span id="stat-hits" class="text-lg sm:text-2xl font-extrabold text-emerald-700">0</span>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-2.5 sm:p-3 text-center flex flex-col justify-center">
+          <span class="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-rose-600">Errores</span>
+          <span id="stat-misses" class="text-lg sm:text-2xl font-extrabold text-rose-700">0</span>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-2.5 sm:p-3 text-center flex flex-col justify-center">
+          <span class="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-amber-600">Racha</span>
+          <span id="stat-streak" class="text-lg sm:text-2xl font-extrabold text-amber-600">0</span>
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-2.5 sm:p-3 text-center flex flex-col justify-center">
+          <span class="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-asturias-blue">Precisión</span>
+          <span id="stat-accuracy" class="text-lg sm:text-2xl font-extrabold text-asturias-blue">0%</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Contenedor del Mapa Vectorial -->
+    <section class="relative bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex-1 min-h-[420px] sm:min-h-[540px]">
+      <!-- Overlay de carga -->
+      <div id="map-loader" class="absolute inset-0 z-20 bg-white/90 backdrop-blur-sm flex flex-col items-center justify-center gap-3 p-6 text-center">
+        <div class="w-10 h-10 border-4 border-slate-200 border-t-asturias-blue rounded-full animate-spin"></div>
+        <p class="text-sm font-semibold text-slate-700">Cargando cartografía real de los 78 concejos de Asturias...</p>
+      </div>
+
+      <!-- SVG D3 -->
+      <div id="map-container" class="w-full h-full min-h-[420px] sm:min-h-[540px] bg-sky-50/60"></div>
+
+      <!-- Tooltip (solo visible cuando "Mostrar nombres" está activo) -->
+      <div id="map-tooltip" class="hidden fixed z-40 pointer-events-none px-2.5 py-1 rounded-lg bg-slate-900/90 text-white text-xs font-semibold shadow-lg"></div>
+
+      <!-- Controles de Zoom -->
+      <div class="absolute bottom-3 right-3 z-10 flex flex-col gap-1.5">
+        <button id="zoom-in" title="Acercar" class="w-9 h-9 rounded-xl bg-white/95 hover:bg-white border border-slate-200 shadow-sm text-slate-700 font-bold text-lg flex items-center justify-center active:scale-95 transition">+</button>
+        <button id="zoom-out" title="Alejar" class="w-9 h-9 rounded-xl bg-white/95 hover:bg-white border border-slate-200 shadow-sm text-slate-700 font-bold text-lg flex items-center justify-center active:scale-95 transition">−</button>
+        <button id="zoom-reset" title="Centrar mapa" class="w-9 h-9 rounded-xl bg-white/95 hover:bg-white border border-slate-200 shadow-sm text-slate-700 text-xs font-bold flex items-center justify-center active:scale-95 transition">↺</button>
+      </div>
+
+      <!-- Leyenda discreta -->
+      <div class="absolute bottom-3 left-3 z-10 bg-white/90 backdrop-blur-sm border border-slate-200 rounded-xl px-3 py-1.5 shadow-sm flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-slate-600">
+        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-slate-200 border border-slate-400"></span>Pendiente</span>
+        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span>Acierto</span>
+        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span>Error</span>
+        <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-amber-400"></span>Correcto</span>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal de resultados (Examen / Ronda completada) -->
+  <div id="results-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl shadow-2xl max-w-lg w-full max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="p-5 sm:p-6 border-b border-slate-100 text-center">
+        <p id="modal-subtitle" class="text-xs font-bold uppercase tracking-wider text-asturias-blue mb-1">Resultados</p>
+        <h3 id="modal-title" class="text-2xl font-extrabold text-slate-900">Ronda completada</h3>
+        <div class="mt-4 inline-flex items-center justify-center w-20 h-20 rounded-2xl bg-asturias-light border-2 border-asturias-blue/20">
+          <span id="modal-grade" class="text-3xl font-extrabold text-asturias-blue">10</span>
+        </div>
+        <div class="mt-4 grid grid-cols-3 gap-2 text-center">
+          <div class="bg-emerald-50 rounded-xl p-2">
+            <div class="text-[11px] font-bold text-emerald-700">Aciertos</div>
+            <div id="modal-hits" class="text-lg font-extrabold text-emerald-800">0</div>
+          </div>
+          <div class="bg-rose-50 rounded-xl p-2">
+            <div class="text-[11px] font-bold text-rose-700">Errores</div>
+            <div id="modal-misses" class="text-lg font-extrabold text-rose-800">0</div>
+          </div>
+          <div class="bg-slate-100 rounded-xl p-2">
+            <div class="text-[11px] font-bold text-slate-600">Precisión</div>
+            <div id="modal-acc" class="text-lg font-extrabold text-slate-800">0%</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="modal-failed-section" class="p-5 overflow-y-auto flex-1">
+        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Concejos fallados</h4>
+        <div id="modal-failed-list" class="flex flex-wrap gap-1.5"></div>
+      </div>
+
+      <div class="p-4 bg-slate-50 border-t border-slate-100 flex flex-wrap justify-end gap-2">
+        <button id="modal-close" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-200 transition">
+          Cerrar
+        </button>
+        <button id="modal-review-btn" class="px-4 py-2 rounded-xl text-sm font-semibold bg-rose-600 text-white hover:bg-rose-700 transition">
+          Repasar fallos
+        </button>
+        <button id="modal-restart-btn" class="px-4 py-2 rounded-xl text-sm font-semibold bg-asturias-blue text-white hover:bg-asturias-dark transition">
+          Nueva ronda
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de confirmación para reiniciar -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-5 text-center">
+      <h3 class="text-lg font-bold text-slate-900">¿Reiniciar progreso?</h3>
+      <p class="text-sm text-slate-500 mt-1.5">Se pondrá a cero la ronda actual y, si lo deseas, puedes conservar o borrar el historial de fallos.</p>
+      <div class="mt-4 flex flex-col gap-2">
+        <button id="confirm-round-only" class="w-full px-4 py-2 rounded-xl text-sm font-semibold bg-asturias-blue text-white hover:bg-asturias-dark transition">
+          Reiniciar solo esta ronda
+        </button>
+        <button id="confirm-all" class="w-full px-4 py-2 rounded-xl text-sm font-semibold bg-rose-100 text-rose-700 hover:bg-rose-200 transition">
+          Borrar también historial de fallos
+        </button>
+        <button id="confirm-cancel" class="w-full px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 transition">
+          Cancelar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const STORAGE_KEY = 'asturias_concejos_quiz_v1';
+      const TOPO_URLS = [
+        'https://cdn.jsdelivr.net/npm/es-atlas@0.6.0/es/municipalities.json',
+        'https://unpkg.com/es-atlas@0.5.0/es/municipalities.json'
+      ];
+
+      // Estado global de la aplicación
+      const state = {
+        features: [],         // Los 78 GeoJSON features de Asturias
+        byId: new Map(),      // id -> feature
+        mode: 'practice',     // 'practice' | 'exam' | 'review'
+        showNames: false,
+        queue: [],            // Cola de IDs pendientes en la ronda
+        currentId: null,      // Concejo actual a localizar
+        totalInRound: 0,
+        answeredIds: new Set(),
+        roundHits: 0,
+        roundMisses: 0,
+        roundFailedList: [],  // Lista de IDs fallados en esta ronda
+        streak: 0,
+        locked: false,        // Bloquea clics brevemente durante feedback
+        failCounts: {},       // Historial persistente: id -> número de fallos
+        pathStatus: {},       // id -> 'hit' | 'miss' | 'reveal'
+      };
+
+      // Referencias DOM
+      const el = {
+        loader: document.getElementById('map-loader'),
+        mapContainer: document.getElementById('map-container'),
+        tooltip: document.getElementById('map-tooltip'),
+        questionName: document.getElementById('question-name'),
+        feedbackBar: document.getElementById('feedback-bar'),
+        modeIndicator: document.getElementById('mode-indicator'),
+        progressText: document.getElementById('progress-text'),
+        statHits: document.getElementById('stat-hits'),
+        statMisses: document.getElementById('stat-misses'),
+        statStreak: document.getElementById('stat-streak'),
+        statAccuracy: document.getElementById('stat-accuracy'),
+        reviewBadge: document.getElementById('review-badge'),
+        toggleNames: document.getElementById('toggle-names'),
+        toggleNamesWrap: document.getElementById('toggle-names-wrap'),
+        resultsModal: document.getElementById('results-modal'),
+        confirmModal: document.getElementById('confirm-modal'),
+      };
+
+      // D3 references
+      let svg, g, pathGen, zoomBehavior, pathsSel, labelsSel;
+
+      // Cargar historial desde localStorage
+      function loadStorage() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return;
+          const saved = JSON.parse(raw);
+          if (saved && typeof saved.failCounts === 'object') {
+            state.failCounts = saved.failCounts || {};
+          }
+        } catch (err) {
+          console.warn('No se pudo leer localStorage:', err);
+        }
+      }
+
+      function saveStorage() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            failCounts: state.failCounts
+          }));
+        } catch (err) {
+          console.warn('No se pudo guardar localStorage:', err);
+        }
+      }
+
+      function getName(f) {
+        return (f && f.properties && (f.properties.name || f.properties.NAMEUNIT || f.properties.nombre)) || 'Desconocido';
+      }
+
+      function shuffle(arr) {
+        const a = [...arr];
+        for (let i = a.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [a[i], a[j]] = [a[j], a[i]];
+        }
+        return a;
+      }
+
+      // Color de relleno según estado del polígono
+      function getFillColor(id) {
+        const st = state.pathStatus[id];
+        if (st === 'hit') return '#10b981';    // verde esmeralda
+        if (st === 'miss') return '#f43f5e';   // rojo rosa
+        if (st === 'reveal') return '#fbbf24'; // amarillo ámbar
+        return '#e2e8f0';                      // gris pizarra claro
+      }
+
+      function paintMap() {
+        if (!pathsSel) return;
+        pathsSel
+          .attr('fill', d => getFillColor(String(d.id)))
+          .classed('pulse-answer', d => state.pathStatus[String(d.id)] === 'reveal');
+      }
+
+      function updateLabelsVisibility() {
+        if (!labelsSel) return;
+        const visible = state.showNames && state.mode !== 'exam';
+        labelsSel.style('display', visible ? 'block' : 'none');
+      }
+
+      function updateUI() {
+        const done = state.answeredIds.size;
+        el.progressText.textContent = `${done} / ${state.totalInRound}`;
+        el.statHits.textContent = state.roundHits;
+        el.statMisses.textContent = state.roundMisses;
+        el.statStreak.textContent = state.streak;
+
+        const totalAttempts = state.roundHits + state.roundMisses;
+        const acc = totalAttempts > 0 ? Math.round((state.roundHits / totalAttempts) * 100) : 0;
+        el.statAccuracy.textContent = `${acc}%`;
+
+        const failedCount = Object.values(state.failCounts).filter(c => c > 0).length;
+        el.reviewBadge.textContent = failedCount;
+
+        // Modo indicator
+        const modeLabels = {
+          practice: 'Modo Práctica',
+          exam: 'Modo Examen (sin ayudas)',
+          review: 'Repaso de Fallos'
+        };
+        el.modeIndicator.textContent = modeLabels[state.mode];
+
+        // Botones de modo
+        document.querySelectorAll('.mode-btn').forEach(btn => {
+          const active = btn.dataset.mode === state.mode;
+          btn.classList.toggle('bg-white', active);
+          btn.classList.toggle('text-asturias-blue', active);
+          btn.classList.toggle('shadow-sm', active);
+          btn.classList.toggle('text-slate-600', !active);
+        });
+
+        // Toggle de nombres bloqueado en modo Examen
+        if (state.mode === 'exam') {
+          el.toggleNames.disabled = true;
+          el.toggleNamesWrap.classList.add('opacity-50', 'cursor-not-allowed');
+        } else {
+          el.toggleNames.disabled = false;
+          el.toggleNamesWrap.classList.remove('opacity-50', 'cursor-not-allowed');
+        }
+
+        updateLabelsVisibility();
+      }
+
+      function setFeedback(text, type = 'neutral') {
+        const colors = {
+          neutral: 'text-slate-500',
+          success: 'text-emerald-700',
+          error: 'text-rose-700',
+          warning: 'text-amber-700'
+        };
+        el.feedbackBar.className = `mt-2 min-h-[24px] text-xs sm:text-sm font-semibold flex items-center gap-1.5 ${colors[type] || colors.neutral}`;
+        el.feedbackBar.textContent = text;
+      }
+
+      // Iniciar una ronda según el modo
+      function startRound(mode = state.mode) {
+        state.mode = mode;
+        state.answeredIds.clear();
+        state.pathStatus = {};
+        state.roundHits = 0;
+        state.roundMisses = 0;
+        state.roundFailedList = [];
+        state.streak = 0;
+        state.locked = false;
+
+        if (mode === 'exam') {
+          state.showNames = false;
+          el.toggleNames.checked = false;
+        }
+
+        let ids = state.features.map(f => String(f.id));
+        if (mode === 'review') {
+          const failedIds = ids.filter(id => (state.failCounts[id] || 0) > 0);
+          if (failedIds.length === 0) {
+            state.queue = [];
+            state.totalInRound = 0;
+            state.currentId = null;
+            el.questionName.textContent = '¡No tienes fallos pendientes!';
+            setFeedback('Practica o haz un examen para registrar concejos que necesites repasar.', 'success');
+            paintMap();
+            updateUI();
+            return;
+          }
+          // Ordenar con ligera prioridad a los más fallados
+          ids = failedIds.sort((a, b) => (state.failCounts[b] || 0) - (state.failCounts[a] || 0) + (Math.random() - 0.5) * 2);
+        } else {
+          ids = shuffle(ids);
+        }
+
+        state.queue = ids;
+        state.totalInRound = ids.length;
+        paintMap();
+        nextQuestion();
+        updateUI();
+      }
+
+      function nextQuestion() {
+        if (state.queue.length === 0) {
+          state.currentId = null;
+          el.questionName.textContent = '¡Ronda completada!';
+          setFeedback('Has localizado todos los concejos de esta ronda.', 'success');
+          showResultsModal();
+          return;
+        }
+        state.currentId = state.queue.shift();
+        const feat = state.byId.get(state.currentId);
+        el.questionName.textContent = getName(feat);
+        setFeedback('Haz clic directamente en el polígono del concejo en el mapa.', 'neutral');
+      }
+
+      function handleConcejoClick(event, d) {
+        if (state.locked || !state.currentId) return;
+        const clickedId = String(d.id);
+        const targetId = state.currentId;
+        const clickedName = getName(d);
+        const targetName = getName(state.byId.get(targetId));
+
+        if (clickedId === targetId) {
+          // ACIERTO
+          state.roundHits++;
+          state.streak++;
+          state.answeredIds.add(targetId);
+          state.pathStatus[targetId] = 'hit';
+
+          // En modo repaso, si se acierta, reducir ligeramente el contador de fallos
+          if (state.mode === 'review' && state.failCounts[targetId] > 0) {
+            state.failCounts[targetId] = Math.max(0, state.failCounts[targetId] - 1);
+            saveStorage();
+          }
+
+          paintMap();
+          updateUI();
+          setFeedback(`¡Correcto! Has acertado ${targetName}.`, 'success');
+
+          state.locked = true;
+          setTimeout(() => {
+            state.locked = false;
+            nextQuestion();
+          }, 550);
+        } else {
+          // FALLO
+          state.roundMisses++;
+          state.streak = 0;
+          state.failCounts[targetId] = (state.failCounts[targetId] || 0) + 1;
+          saveStorage();
+
+          if (!state.roundFailedList.includes(targetId)) {
+            state.roundFailedList.push(targetId);
+          }
+
+          if (state.mode === 'exam') {
+            // Modo Examen: NO mostrar la solución, marcar como respondido y avanzar
+            state.answeredIds.add(targetId);
+            state.pathStatus[targetId] = 'miss';
+            paintMap();
+            updateUI();
+            setFeedback('Respuesta registrada. Pasando al siguiente concejo...', 'neutral');
+            state.locked = true;
+            setTimeout(() => {
+              state.locked = false;
+              nextQuestion();
+            }, 400);
+          } else {
+            // Modo Práctica / Repaso: mostrar error en rojo y correcto en amarillo, y re-encolar
+            const prevClickedStatus = state.pathStatus[clickedId];
+            state.pathStatus[clickedId] = 'miss';
+            state.pathStatus[targetId] = 'reveal';
+            paintMap();
+            updateUI();
+            setFeedback(`Fallaste: pulsaste ${clickedName}. El correcto era ${targetName} (resaltado en amarillo). Se repetirá más adelante.`, 'error');
+
+            // Re-insertar el concejo fallado en una posición aleatoria cercana en la cola
+            const insertPos = Math.min(state.queue.length, Math.floor(Math.random() * 4) + 2);
+            state.queue.splice(insertPos, 0, targetId);
+
+            state.locked = true;
+            setTimeout(() => {
+              if (state.pathStatus[clickedId] === 'miss') {
+                if (prevClickedStatus) state.pathStatus[clickedId] = prevClickedStatus;
+                else delete state.pathStatus[clickedId];
+              }
+              if (state.pathStatus[targetId] === 'reveal') {
+                delete state.pathStatus[targetId];
+              }
+              paintMap();
+              state.locked = false;
+              nextQuestion();
+            }, 1700);
+          }
+        }
+      }
+
+      function showResultsModal() {
+        const totalAttempts = state.roundHits + state.roundMisses;
+        const acc = totalAttempts > 0 ? Math.round((state.roundHits / totalAttempts) * 100) : 0;
+        const grade = ((acc / 100) * 10).toFixed(1).replace('.0', '');
+
+        document.getElementById('modal-subtitle').textContent =
+          state.mode === 'exam' ? 'Resultado del Examen' : (state.mode === 'review' ? 'Repaso Finalizado' : 'Práctica Finalizada');
+        document.getElementById('modal-title').textContent = acc >= 50 ? '¡Buen trabajo!' : 'Sigue practicando';
+        document.getElementById('modal-grade').textContent = grade;
+        document.getElementById('modal-hits').textContent = state.roundHits;
+        document.getElementById('modal-misses').textContent = state.roundMisses;
+        document.getElementById('modal-acc').textContent = `${acc}%`;
+
+        const listEl = document.getElementById('modal-failed-list');
+        const sectionEl = document.getElementById('modal-failed-section');
+        const reviewBtn = document.getElementById('modal-review-btn');
+        listEl.innerHTML = '';
+
+        if (state.roundFailedList.length === 0) {
+          sectionEl.classList.add('hidden');
+          reviewBtn.classList.add('hidden');
+        } else {
+          sectionEl.classList.remove('hidden');
+          reviewBtn.classList.remove('hidden');
+          state.roundFailedList.forEach(id => {
+            const chip = document.createElement('span');
+            chip.className = 'px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold';
+            chip.textContent = getName(state.byId.get(id));
+            listEl.appendChild(chip);
+          });
+        }
+
+        el.resultsModal.classList.remove('hidden');
+      }
+
+      // Renderizar mapa D3 con los polígonos reales
+      function renderMap() {
+        const container = el.mapContainer;
+        const width = container.clientWidth || 900;
+        const height = container.clientHeight || 540;
+
+        container.innerHTML = '';
+        svg = d3.select(container)
+          .append('svg')
+          .attr('viewBox', `0 0 ${width} ${height}`)
+          .attr('preserveAspectRatio', 'xMidYMid meet')
+          .style('width', '100%')
+          .style('height', '100%')
+          .style('display', 'block');
+
+        g = svg.append('g');
+
+        const collection = { type: 'FeatureCollection', features: state.features };
+        const projection = d3.geoMercator().fitExtent([[24, 24], [width - 24, height - 24]], collection);
+        pathGen = d3.geoPath().projection(projection);
+
+        pathsSel = g.selectAll('path.concejo-path')
+          .data(state.features)
+          .enter()
+          .append('path')
+          .attr('class', 'concejo-path')
+          .attr('d', pathGen)
+          .attr('fill', d => getFillColor(String(d.id)))
+          .on('click', handleConcejoClick)
+          .on('mousemove', (event, d) => {
+            if (!state.showNames || state.mode === 'exam') {
+              el.tooltip.classList.add('hidden');
+              return;
+            }
+            el.tooltip.textContent = getName(d);
+            el.tooltip.style.left = `${event.clientX + 12}px`;
+            el.tooltip.style.top = `${event.clientY - 28}px`;
+            el.tooltip.classList.remove('hidden');
+          })
+          .on('mouseleave', () => {
+            el.tooltip.classList.add('hidden');
+          });
+
+        labelsSel = g.selectAll('text.concejo-label')
+          .data(state.features)
+          .enter()
+          .append('text')
+          .attr('class', 'concejo-label')
+          .attr('transform', d => {
+            const c = pathGen.centroid(d);
+            return Number.isFinite(c[0]) ? `translate(${c[0]}, ${c[1]})` : 'translate(-999,-999)';
+          })
+          .style('font-size', d => {
+            const area = pathGen.area(d);
+            if (area > 2000) return '10px';
+            if (area > 800) return '8px';
+            return '6.5px';
+          })
+          .text(d => getName(d));
+
+        zoomBehavior = d3.zoom()
+          .scaleExtent([1, 8])
+          .on('zoom', (event) => {
+            g.attr('transform', event.transform);
+          });
+
+        svg.call(zoomBehavior);
+        updateLabelsVisibility();
+      }
+
+      // Cargar GeoJSON/TopoJSON de Asturias desde CDN fiable
+      async function loadAsturiasMap() {
+        let topo = null;
+        for (const url of TOPO_URLS) {
+          try {
+            const res = await fetch(url);
+            if (res.ok) {
+              topo = await res.json();
+              break;
+            }
+          } catch (e) {
+            console.warn('Fallo al cargar desde', url, e);
+          }
+        }
+
+        if (!topo || !topo.objects || !topo.objects.municipalities) {
+          el.loader.innerHTML = `
+            <p class="text-sm font-bold text-rose-600">No se pudo cargar el mapa desde el servidor CDN.</p>
+            <p class="text-xs text-slate-500">Comprueba tu conexión a internet y recarga la página.</p>
+          `;
+          return;
+        }
+
+        const allMunis = topojson.feature(topo, topo.objects.municipalities).features;
+        // Código INE de la provincia de Asturias: 33
+        state.features = allMunis.filter(f => String(f.id).startsWith('33'));
+        state.byId = new Map(state.features.map(f => [String(f.id), f]));
+
+        el.loader.classList.add('hidden');
+        renderMap();
+        startRound('practice');
+      }
+
+      // Eventos de interfaz
+      document.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.mode;
+          if (mode === state.mode && mode !== 'review') return;
+          startRound(mode);
+        });
+      });
+
+      el.toggleNames.addEventListener('change', (e) => {
+        if (state.mode === 'exam') {
+          e.target.checked = false;
+          return;
+        }
+        state.showNames = e.target.checked;
+        updateLabelsVisibility();
+      });
+
+      // Zoom buttons
+      document.getElementById('zoom-in').addEventListener('click', () => {
+        if (svg && zoomBehavior) svg.transition().duration(250).call(zoomBehavior.scaleBy, 1.4);
+      });
+      document.getElementById('zoom-out').addEventListener('click', () => {
+        if (svg && zoomBehavior) svg.transition().duration(250).call(zoomBehavior.scaleBy, 0.72);
+      });
+      document.getElementById('zoom-reset').addEventListener('click', () => {
+        if (svg && zoomBehavior) svg.transition().duration(300).call(zoomBehavior.transform, d3.zoomIdentity);
+      });
+
+      // Reiniciar con modal de confirmación
+      const openConfirm = () => el.confirmModal.classList.remove('hidden');
+      document.getElementById('btn-reset-desktop').addEventListener('click', openConfirm);
+      document.getElementById('btn-reset-mobile').addEventListener('click', openConfirm);
+      document.getElementById('confirm-cancel').addEventListener('click', () => el.confirmModal.classList.add('hidden'));
+      document.getElementById('confirm-round-only').addEventListener('click', () => {
+        el.confirmModal.classList.add('hidden');
+        startRound(state.mode);
+      });
+      document.getElementById('confirm-all').addEventListener('click', () => {
+        state.failCounts = {};
+        saveStorage();
+        el.confirmModal.classList.add('hidden');
+        startRound('practice');
+      });
+
+      // Modales de resultados
+      document.getElementById('modal-close').addEventListener('click', () => el.resultsModal.classList.add('hidden'));
+      document.getElementById('modal-restart-btn').addEventListener('click', () => {
+        el.resultsModal.classList.add('hidden');
+        startRound(state.mode);
+      });
+      document.getElementById('modal-review-btn').addEventListener('click', () => {
+        el.resultsModal.classList.add('hidden');
+        startRound('review');
+      });
+
+      // Inicialización
+      loadStorage();
+      loadAsturiasMap();
+    })();
+  </script>
+</body>
+</html>
